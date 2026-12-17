@@ -1,6 +1,12 @@
 .git
 .github
+.gitignore
+.dockerignore
+.DS_Store
+Dockerfile
 k8s
 scripts
 README.md
 LICENSE
+*.log
+response

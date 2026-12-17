@@ -1,5 +1,8 @@
 FROM ubuntu:22.04
 
+LABEL org.opencontainers.image.source="https://github.com/tusharnangare31/wiscow" \
+      org.opencontainers.image.description="Wisecow fortune + cowsay HTTP server"
+
 ENV DEBIAN_FRONTEND=noninteractive \
     PATH="/usr/games:${PATH}"
 
