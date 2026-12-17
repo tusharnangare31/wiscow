@@ -21,7 +21,7 @@ eval "$(minikube docker-env)"
 docker build -t wisecow:local .
 
 echo "==> Waiting for ingress controller"
-for i in $(seq 1 30); do
+for ((i = 1; i <= 30; i++)); do
   kubectl -n ingress-nginx get deploy ingress-nginx-controller >/dev/null 2>&1 && break
   sleep 5
 done
@@ -29,10 +29,12 @@ kubectl -n ingress-nginx rollout status deploy/ingress-nginx-controller --timeou
 
 echo "==> Deploying manifests (local image)"
 TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
 cp k8s/*.yaml "$TMP"/
-sed -i 's|image: .*|image: wisecow:local|; s|imagePullPolicy: Always|imagePullPolicy: Never|' "$TMP/deployment.yaml"
+sed -e 's|image: .*|image: wisecow:local|' -e 's|imagePullPolicy: Always|imagePullPolicy: Never|' \
+  "$TMP/deployment.yaml" > "$TMP/deployment.yaml.tmp"
+mv "$TMP/deployment.yaml.tmp" "$TMP/deployment.yaml"
 kubectl apply -f "$TMP"
-rm -rf "$TMP"
 kubectl rollout status deploy/wisecow --timeout=120s
 kubectl wait --for=condition=Ready certificate/wisecow-tls --timeout=120s
 

@@ -7,7 +7,9 @@ RSPFILE=${RSPFILE:-response}
 cleanup() {
 	local p
 	while read -r p; do
-		[ -n "$p" ] && { kill -TERM -"$p" 2>/dev/null || kill -TERM "$p" 2>/dev/null || true; }
+		if [ -n "$p" ]; then
+			kill -TERM -"$p" 2>/dev/null || kill -TERM "$p" 2>/dev/null || true
+		fi
 	done < <(jobs -p 2>/dev/null || true)
 	wait 2>/dev/null || true
 	rm -f "$RSPFILE"
