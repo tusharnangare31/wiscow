@@ -1,20 +1,63 @@
+---
 name: Build, Push and Deploy Wisecow
 
-on:
+'on':
   push:
+    branches: [main]
+  pull_request:
     branches: [main]
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
-  packages: write
 
 env:
   REGISTRY: ghcr.io
 
 jobs:
-  build-and-push:
+  validate:
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check shell script syntax and lint
+        run: |
+          bash -n wisecow.sh scripts/*.sh
+          shellcheck wisecow.sh scripts/*.sh
+
+      - name: Lint Kubernetes and workflow YAML
+        run: |
+          if command -v yamllint >/dev/null 2>&1; then
+            yamllint k8s/ .github/workflows/ci-cd.yaml
+          fi
+
+      - name: Build and smoke-test container image
+        run: |
+          docker build -t wisecow:ci .
+          docker run -d --rm --name wisecow-ci -p 4499:4499 wisecow:ci
+          trap 'docker rm -f wisecow-ci >/dev/null 2>&1 || true' EXIT
+          ./scripts/app_health_checker.sh \
+            -r 5 -t 3 -l /tmp/ci-app.log http://127.0.0.1:4499
+          curl -sf http://127.0.0.1:4499 | grep -q '<pre>'
+
+      - name: Smoke-test system health monitor
+        run: |
+          LOG_FILE=/tmp/ci-sys.log \
+            CPU_THRESHOLD=99 MEM_THRESHOLD=99 \
+            DISK_THRESHOLD=99 PROC_THRESHOLD=2000 \
+            ./scripts/system_health_monitor.sh
+
+  build-and-push:
+    needs: validate
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     outputs:
       image: ${{ steps.vars.outputs.image }}
     steps:
@@ -22,7 +65,8 @@ jobs:
 
       - name: Compute lowercase image name
         id: vars
-        run: echo "image=${REGISTRY}/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "image=${REGISTRY}/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-buildx-action@v3
 
@@ -46,8 +90,9 @@ jobs:
 
   deploy:
     needs: build-and-push
-    # Use a self-hosted runner if your cluster is not reachable from the internet
-    # (e.g. local minikube/kind): runs-on: self-hosted
+    if: github.event_name != 'pull_request'
+    # Use a self-hosted runner if your cluster is local (minikube/kind):
+    # runs-on: self-hosted
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -58,13 +103,18 @@ jobs:
         env:
           KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
         run: |
+          if [ -z "$KUBE_CONFIG" ]; then
+            echo "::error::KUBE_CONFIG secret is not set in repo settings."
+            exit 1
+          fi
           mkdir -p "$HOME/.kube"
-          echo "$KUBE_CONFIG" | base64 -d > "$HOME/.kube/config"
+          printf '%s' "$KUBE_CONFIG" | base64 -d > "$HOME/.kube/config"
           chmod 600 "$HOME/.kube/config"
 
       - name: Deploy new image
         run: |
           IMAGE="${{ needs.build-and-push.outputs.image }}:${{ github.sha }}"
-          sed -i "s|ghcr.io/YOUR_GITHUB_USERNAME/wisecow:latest|${IMAGE}|" k8s/deployment.yaml
+          sed -i -E "s|^([[:space:]]*image:[[:space:]]*).*|\1${IMAGE}|" \
+            k8s/deployment.yaml
           kubectl apply -f k8s/
           kubectl rollout status deployment/wisecow --timeout=120s
