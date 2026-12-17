@@ -1,3 +1,4 @@
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -6,6 +7,11 @@ metadata:
     app: wisecow
 spec:
   replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
   selector:
     matchLabels:
       app: wisecow
@@ -17,24 +23,31 @@ spec:
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: wisecow
-          # Replaced by the CI/CD pipeline (kubectl set image) on every deploy
-          image: ghcr.io/YOUR_GITHUB_USERNAME/wisecow:latest
+          # Updated on every CI/CD deployment with the built commit-SHA tag
+          image: ghcr.io/tusharnangare31/wiscow:latest
           imagePullPolicy: Always
           ports:
             - name: http
               containerPort: 4499
           readinessProbe:
-            tcpSocket:
+            httpGet:
+              path: /
               port: http
             initialDelaySeconds: 3
             periodSeconds: 10
+            timeoutSeconds: 3
           livenessProbe:
-            tcpSocket:
+            httpGet:
+              path: /
               port: http
             initialDelaySeconds: 10
             periodSeconds: 20
+            timeoutSeconds: 3
           resources:
             requests:
               cpu: 50m

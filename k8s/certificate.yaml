@@ -1,6 +1,7 @@
 # Requires cert-manager (https://cert-manager.io). Issues a self-signed cert
 # into the Secret "wisecow-tls", which the Ingress uses for TLS termination.
 # For a real domain, swap the Issuer for a Let's Encrypt ClusterIssuer.
+---
 apiVersion: cert-manager.io/v1
 kind: Issuer
 metadata:
